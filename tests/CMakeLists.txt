@@ -1,4 +1,5 @@
 add_executable(llm_tests
+  tensor_test.cpp
   version_test.cpp
 )
 target_link_libraries(llm_tests PRIVATE llm::engine llm_warnings GTest::gtest_main)
