@@ -57,4 +57,21 @@ Tensor& Tensor::operator=(const Tensor& other) {
   return *this;
 }
 
+// Moves take other's storage and leave other empty, as if default-constructed.
+Tensor::Tensor(Tensor&& other) noexcept
+    : data_(std::exchange(other.data_, nullptr)),
+      shape_(std::move(other.shape_)),
+      size_(std::exchange(other.size_, 0)) {}
+
+Tensor& Tensor::operator=(Tensor&& other) noexcept {
+  if (this == &other) return *this;
+
+  deallocate(data_);
+  data_ = std::exchange(other.data_, nullptr);
+  shape_ = std::move(other.shape_);
+  other.shape_.clear();  // A moved-from vector is not guaranteed to be empty.
+  size_ = std::exchange(other.size_, 0);
+  return *this;
+}
+
 }  // namespace llm

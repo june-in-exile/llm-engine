@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace llm {
@@ -88,6 +90,57 @@ TEST(TensorTest, SelfCopyAssignmentKeepsContents) {
   a = same;
   EXPECT_EQ(a.data(), before);
   EXPECT_EQ(a(1, 1), 9.0f);
+}
+
+TEST(TensorTest, MoveConstructorTransfersStorage) {
+  Tensor a({2, 3});
+  a(1, 2) = 7.0f;
+  const float* storage = a.data();
+
+  Tensor b(std::move(a));
+  EXPECT_EQ(b.data(), storage);  // Same memory: nothing was copied.
+  EXPECT_EQ(b.shape(), (std::vector<std::size_t>{2, 3}));
+  EXPECT_EQ(b(1, 2), 7.0f);
+
+  EXPECT_EQ(a.data(), nullptr);
+  EXPECT_EQ(a.size(), 0u);
+  EXPECT_TRUE(a.shape().empty());
+}
+
+TEST(TensorTest, MoveAssignmentTransfersStorage) {
+  Tensor a({2, 2});
+  const float* storage = a.data();
+  Tensor b({5, 5});
+
+  b = std::move(a);
+  EXPECT_EQ(b.data(), storage);
+  EXPECT_EQ(b.size(), 4u);
+
+  EXPECT_EQ(a.data(), nullptr);
+  EXPECT_EQ(a.size(), 0u);
+  EXPECT_TRUE(a.shape().empty());
+}
+
+TEST(TensorTest, SelfMoveAssignmentKeepsContents) {
+  Tensor a({2, 2});
+  a(1, 1) = 9.0f;
+
+  Tensor& same = a;
+  a = std::move(same);
+  EXPECT_EQ(a.size(), 4u);
+  EXPECT_EQ(a(1, 1), 9.0f);
+}
+
+static_assert(std::is_nothrow_move_constructible_v<Tensor>);
+static_assert(std::is_nothrow_move_assignable_v<Tensor>);
+
+TEST(TensorTest, VectorGrowthMovesTensorsInsteadOfCopying) {
+  std::vector<Tensor> tensors;
+  tensors.emplace_back(std::vector<std::size_t>{4, 4});
+  const float* storage = tensors[0].data();
+
+  tensors.reserve(tensors.capacity() + 16);  // Forces reallocation.
+  EXPECT_EQ(tensors[0].data(), storage);
 }
 
 }  // namespace
