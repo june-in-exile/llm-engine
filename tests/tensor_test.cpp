@@ -46,5 +46,49 @@ TEST(TensorTest, ElementAccessIsRowMajor) {
   EXPECT_EQ(t.data()[1 * 3 + 2], 7.0f);
 }
 
+TEST(TensorTest, CopyConstructorMakesIndependentCopy) {
+  Tensor a({2, 2});
+  a(0, 1) = 3.0f;
+
+  Tensor b(a);
+  EXPECT_EQ(b.shape(), a.shape());
+  EXPECT_NE(b.data(), a.data());
+  EXPECT_EQ(b(0, 1), 3.0f);
+
+  a(0, 1) = 5.0f;  // Changing the original must not affect the copy.
+  EXPECT_EQ(b(0, 1), 3.0f);
+}
+
+TEST(TensorTest, CopyOfEmptyTensorIsEmpty) {
+  Tensor a;
+  Tensor b(a);
+  EXPECT_EQ(b.size(), 0u);
+  EXPECT_EQ(b.data(), nullptr);
+}
+
+TEST(TensorTest, CopyAssignmentReplacesContents) {
+  Tensor a({2, 3});
+  a(1, 2) = 4.0f;
+  Tensor b({5, 5});
+
+  b = a;
+  EXPECT_EQ(b.shape(), (std::vector<std::size_t>{2, 3}));
+  EXPECT_EQ(b.size(), 6u);
+  EXPECT_NE(b.data(), a.data());
+  EXPECT_EQ(b(1, 2), 4.0f);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(b.data()) % Tensor::kAlignment, 0u);
+}
+
+TEST(TensorTest, SelfCopyAssignmentKeepsContents) {
+  Tensor a({2, 2});
+  a(1, 1) = 9.0f;
+  const float* before = a.data();
+
+  Tensor& same = a;  // Through a reference, so the compiler doesn't warn about `a = a`.
+  a = same;
+  EXPECT_EQ(a.data(), before);
+  EXPECT_EQ(a(1, 1), 9.0f);
+}
+
 }  // namespace
 }  // namespace llm
