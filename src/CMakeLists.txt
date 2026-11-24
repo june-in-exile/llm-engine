@@ -1,4 +1,5 @@
 add_library(llm_engine
+  tensor.cpp
   version.cpp
 )
 add_library(llm::engine ALIAS llm_engine)
