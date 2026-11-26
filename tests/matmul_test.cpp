@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstddef>
+#include <limits>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -20,6 +23,38 @@ void expect_equal(const Tensor& actual, const Tensor& expected) {
   ASSERT_EQ(actual.shape(), expected.shape());
   for (std::size_t i = 0; i < actual.size(); ++i) {
     EXPECT_EQ(actual.data()[i], expected.data()[i]) << "at index " << i;
+  }
+}
+
+// Uniform values in [-1, 1) from a fixed seed, so a failure reproduces.
+Tensor random_tensor(std::size_t rows, std::size_t cols, unsigned seed) {
+  std::mt19937 rng(seed);
+  std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+  Tensor t({rows, cols});
+  for (std::size_t i = 0; i < t.size(); ++i) t.data()[i] = dist(rng);
+  return t;
+}
+
+// Compares out against a reference accumulated in double. Summing k float products in any
+// order is off by at most about k * epsilon * sum(|a*b|), so the bound also holds for the
+// reordered, blocked and threaded kernels that come later.
+void expect_matches_reference(const Tensor& a, const Tensor& b, const Tensor& out) {
+  const std::size_t m = a.shape()[0];
+  const std::size_t k = a.shape()[1];
+  const std::size_t n = b.shape()[1];
+  constexpr double kEpsilon = std::numeric_limits<float>::epsilon();
+  for (std::size_t i = 0; i < m; ++i) {
+    for (std::size_t j = 0; j < n; ++j) {
+      double reference = 0.0;
+      double magnitude = 0.0;
+      for (std::size_t p = 0; p < k; ++p) {
+        const double product = static_cast<double>(a(i, p)) * b(p, j);
+        reference += product;
+        magnitude += std::abs(product);
+      }
+      const double tolerance = 2.0 * static_cast<double>(k) * kEpsilon * magnitude;
+      EXPECT_NEAR(out(i, j), reference, tolerance) << "at (" << i << ", " << j << ")";
+    }
   }
 }
 
@@ -61,6 +96,21 @@ TEST(MatmulTest, EmptyInnerDimensionGivesZeros) {
   Tensor out = make(2, 3, {1, 1, 1, 1, 1, 1});
   matmul(a, b, out);
   expect_equal(out, Tensor({2, 3}));
+}
+
+TEST(MatmulTest, MatchesReferenceOnRandomInputs) {
+  struct Dims { std::size_t m, k, n; };
+  // Odd sizes catch indexing that only works for square or power-of-two shapes.
+  const Dims cases[] = {{1, 1, 1}, {3, 5, 7}, {17, 33, 9}, {1, 128, 1}, {64, 64, 64}};
+  unsigned seed = 0;
+  for (const Dims& d : cases) {
+    SCOPED_TRACE(testing::Message() << d.m << "x" << d.k << " * " << d.k << "x" << d.n);
+    Tensor a = random_tensor(d.m, d.k, ++seed);
+    Tensor b = random_tensor(d.k, d.n, ++seed);
+    Tensor out({d.m, d.n});
+    matmul(a, b, out);
+    expect_matches_reference(a, b, out);
+  }
 }
 
 TEST(MatmulTest, RejectsMismatchedShapes) {
