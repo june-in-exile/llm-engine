@@ -1,4 +1,5 @@
 add_executable(llm_tests
+  matmul_test.cpp
   tensor_test.cpp
   version_test.cpp
 )

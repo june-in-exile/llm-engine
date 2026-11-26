@@ -1,4 +1,5 @@
 add_library(llm_engine
+  matmul.cpp
   tensor.cpp
   version.cpp
 )
