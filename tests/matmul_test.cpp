@@ -5,8 +5,10 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <ostream>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace llm {
@@ -58,47 +60,71 @@ void expect_matches_reference(const Tensor& a, const Tensor& b, const Tensor& ou
   }
 }
 
+// Every kernel, plus the public entry point, runs every test below (docs/decisions/0003).
+using MatmulFn = void (*)(const Tensor&, const Tensor&, Tensor&);
+
+struct Kernel {
+  const char* name;
+  MatmulFn fn;
+};
+
+// Names the kernel in test output instead of dumping the struct's bytes.
+void PrintTo(const Kernel& kernel, std::ostream* os) { *os << kernel.name; }
+
+class MatmulTest : public testing::TestWithParam<Kernel> {
+ protected:
+  void run(const Tensor& a, const Tensor& b, Tensor& out) { GetParam().fn(a, b, out); }
+};
+
+INSTANTIATE_TEST_SUITE_P(AllKernels, MatmulTest,
+                         testing::Values(Kernel{"naive", &kernels::matmul_naive},
+                                         Kernel{"ikj", &kernels::matmul_ikj},
+                                         Kernel{"matmul", &matmul}),
+                         [](const testing::TestParamInfo<Kernel>& info) {
+                           return std::string(info.param.name);
+                         });
+
 // Small integers are exact in float, so these results are compared exactly.
-TEST(MatmulTest, SquareByHand) {
+TEST_P(MatmulTest, SquareByHand) {
   Tensor a = make(2, 2, {1, 2,
                          3, 4});
   Tensor b = make(2, 2, {5, 6,
                          7, 8});
   Tensor out({2, 2});
-  matmul(a, b, out);
+  run(a, b, out);
   expect_equal(out, make(2, 2, {19, 22,
                                 43, 50}));
 }
 
-TEST(MatmulTest, RectangularByHand) {
+TEST_P(MatmulTest, RectangularByHand) {
   Tensor a = make(2, 3, {1, 2, 3,
                          4, 5, 6});
   Tensor b = make(3, 2, { 7,  8,
                           9, 10,
                          11, 12});
   Tensor out({2, 2});
-  matmul(a, b, out);
+  run(a, b, out);
   expect_equal(out, make(2, 2, { 58,  64,
                                 139, 154}));
 }
 
-TEST(MatmulTest, OverwritesOut) {
+TEST_P(MatmulTest, OverwritesOut) {
   Tensor a = make(1, 1, {2});
   Tensor b = make(1, 1, {3});
   Tensor out = make(1, 1, {100});
-  matmul(a, b, out);
+  run(a, b, out);
   EXPECT_EQ(out(0, 0), 6.0f);
 }
 
-TEST(MatmulTest, EmptyInnerDimensionGivesZeros) {
+TEST_P(MatmulTest, EmptyInnerDimensionGivesZeros) {
   Tensor a({2, 0});
   Tensor b({0, 3});
   Tensor out = make(2, 3, {1, 1, 1, 1, 1, 1});
-  matmul(a, b, out);
+  run(a, b, out);
   expect_equal(out, Tensor({2, 3}));
 }
 
-TEST(MatmulTest, MatchesReferenceOnRandomInputs) {
+TEST_P(MatmulTest, MatchesReferenceOnRandomInputs) {
   struct Dims { std::size_t m, k, n; };
   // Odd sizes catch indexing that only works for square or power-of-two shapes.
   const Dims cases[] = {{1, 1, 1}, {3, 5, 7}, {17, 33, 9}, {1, 128, 1}, {64, 64, 64}};
@@ -108,30 +134,30 @@ TEST(MatmulTest, MatchesReferenceOnRandomInputs) {
     Tensor a = random_tensor(d.m, d.k, ++seed);
     Tensor b = random_tensor(d.k, d.n, ++seed);
     Tensor out({d.m, d.n});
-    matmul(a, b, out);
+    run(a, b, out);
     expect_matches_reference(a, b, out);
   }
 }
 
-TEST(MatmulTest, RejectsMismatchedShapes) {
+TEST_P(MatmulTest, RejectsMismatchedShapes) {
   Tensor a({2, 3});
   Tensor b({4, 2});  // inner dimension 4 != 3
   Tensor out({2, 2});
-  EXPECT_THROW(matmul(a, b, out), std::invalid_argument);
+  EXPECT_THROW(run(a, b, out), std::invalid_argument);
 
   Tensor b_ok({3, 2});
   Tensor wrong_out({2, 3});
-  EXPECT_THROW(matmul(a, b_ok, wrong_out), std::invalid_argument);
+  EXPECT_THROW(run(a, b_ok, wrong_out), std::invalid_argument);
 
   Tensor not_2d({2, 3, 1});
-  EXPECT_THROW(matmul(not_2d, b_ok, out), std::invalid_argument);
+  EXPECT_THROW(run(not_2d, b_ok, out), std::invalid_argument);
 }
 
-TEST(MatmulTest, RejectsOutAliasingAnInput) {
+TEST_P(MatmulTest, RejectsOutAliasingAnInput) {
   Tensor a = make(2, 2, {1, 2, 3, 4});
   Tensor b = make(2, 2, {5, 6, 7, 8});
-  EXPECT_THROW(matmul(a, b, a), std::invalid_argument);
-  EXPECT_THROW(matmul(a, b, b), std::invalid_argument);
+  EXPECT_THROW(run(a, b, a), std::invalid_argument);
+  EXPECT_THROW(run(a, b, b), std::invalid_argument);
 }
 
 }  // namespace

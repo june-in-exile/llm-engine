@@ -16,15 +16,18 @@ llm::Tensor random_tensor(std::size_t rows, std::size_t cols, unsigned seed) {
   return t;
 }
 
-// Square n x n matmul. Inputs and output are allocated once, outside the timed loop.
-void BM_MatmulNaive(benchmark::State& state) {
+using MatmulFn = void (*)(const llm::Tensor&, const llm::Tensor&, llm::Tensor&);
+
+// Square n x n matmul with the given kernel. Inputs and output are allocated once, outside the
+// timed loop.
+void BM_Matmul(benchmark::State& state, MatmulFn kernel) {
   const auto n = static_cast<std::size_t>(state.range(0));
   const llm::Tensor a = random_tensor(n, n, 1);
   const llm::Tensor b = random_tensor(n, n, 2);
   llm::Tensor out({n, n});
 
   for (auto _ : state) {
-    llm::matmul(a, b, out);
+    kernel(a, b, out);
     benchmark::DoNotOptimize(out.data());
     benchmark::ClobberMemory();
   }
@@ -34,6 +37,12 @@ void BM_MatmulNaive(benchmark::State& state) {
                        static_cast<double>(n) * 1e-9;
   state.counters["GFLOPS"] = benchmark::Counter(gflop, benchmark::Counter::kIsIterationInvariantRate);
 }
-BENCHMARK(BM_MatmulNaive)->RangeMultiplier(2)->Range(64, 1024)->Unit(benchmark::kMillisecond);
+
+// Every kernel in one run, so the numbers are directly comparable (docs/decisions/0003).
+BENCHMARK_CAPTURE(BM_Matmul, naive, &llm::kernels::matmul_naive)
+    ->RangeMultiplier(2)->Range(64, 1024)->Unit(benchmark::kMillisecond);
+// ikj also runs n = 2048, where b alone (16 MB) fills the performance cluster's L2.
+BENCHMARK_CAPTURE(BM_Matmul, ikj, &llm::kernels::matmul_ikj)
+    ->RangeMultiplier(2)->Range(64, 2048)->Unit(benchmark::kMillisecond);
 
 }  // namespace

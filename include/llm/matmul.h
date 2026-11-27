@@ -8,7 +8,19 @@ namespace llm {
 //
 // The caller allocates `out` with shape {M, N}; matmul overwrites every element and never
 // allocates. Throws std::invalid_argument if a shape does not match or if `out` is the same
-// tensor as `a` or `b`.
+// tensor as `a` or `b`. Forwards to the fastest kernel below.
 void matmul(const Tensor& a, const Tensor& b, Tensor& out);
+
+// Every kernel version, kept side by side so tests and benchmarks can compare them
+// (docs/decisions/0003). Each has exactly the same contract as matmul.
+namespace kernels {
+
+// i-j-k loop order: one dot product per output element.
+void matmul_naive(const Tensor& a, const Tensor& b, Tensor& out);
+
+// i-k-j loop order: the inner loop walks rows of b and out with stride 1.
+void matmul_ikj(const Tensor& a, const Tensor& b, Tensor& out);
+
+}  // namespace kernels
 
 }  // namespace llm
