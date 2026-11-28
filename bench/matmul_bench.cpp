@@ -44,5 +44,7 @@ BENCHMARK_CAPTURE(BM_Matmul, naive, &llm::kernels::matmul_naive)
 // ikj also runs n = 2048, where b alone (16 MB) fills the performance cluster's L2.
 BENCHMARK_CAPTURE(BM_Matmul, ikj, &llm::kernels::matmul_ikj)
     ->RangeMultiplier(2)->Range(64, 2048)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Matmul, blocked, &llm::kernels::matmul_blocked)
+    ->RangeMultiplier(2)->Range(64, 2048)->Unit(benchmark::kMillisecond);
 
 }  // namespace
