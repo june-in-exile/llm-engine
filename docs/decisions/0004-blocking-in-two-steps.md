@@ -1,6 +1,7 @@
 # 0004: Add cache blocking and register blocking as separate kernels
 
-- Status: accepted
+- Status: accepted; step 2 (register blocking) deferred to the advanced stage, see
+  [experiment 0003](../experiments/0003-cache-blocking.md#decision-on-the-second-step)
 - Date: 2026-11-27
 - Code: [`src/matmul.cpp`](../../src/matmul.cpp)
 - Evidence: [experiment 0002](../experiments/0002-loop-reorder.md#a-prediction-that-failed)
