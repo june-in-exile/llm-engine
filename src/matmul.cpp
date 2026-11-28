@@ -32,6 +32,12 @@ MatmulDims check_matmul_args(const Tensor& a, const Tensor& b, const Tensor& out
   return d;
 }
 
+// Block sizes for matmul_blocked. One block of b is kBlockK x kBlockN floats = 64 KB, half of a
+// performance core's 128 KB L1, leaving room for the rows of a and out that stream past it.
+constexpr std::size_t kBlockM = 64;
+constexpr std::size_t kBlockK = 64;
+constexpr std::size_t kBlockN = 256;
+
 }  // namespace
 
 namespace kernels {
@@ -71,6 +77,36 @@ void matmul_ikj(const Tensor& a, const Tensor& b, Tensor& out) {
       const float* b_row = pb + p * n;
       for (std::size_t j = 0; j < n; ++j) {
         out_row[j] += a_ip * b_row[j];
+      }
+    }
+  }
+}
+
+void matmul_blocked(const Tensor& a, const Tensor& b, Tensor& out) {
+  const auto [m, k, n] = check_matmul_args(a, b, out);
+  const float* pa = a.data();
+  const float* pb = b.data();
+  float* pc = out.data();
+
+  // The same i-k-j inner loop, run one block at a time. For a fixed (p0, j0), the block of b is
+  // reused by every row in the i block while it is still in L1, instead of being read once per row.
+  std::fill(pc, pc + m * n, 0.0f);
+  for (std::size_t i0 = 0; i0 < m; i0 += kBlockM) {
+    const std::size_t i_end = std::min(i0 + kBlockM, m);
+    for (std::size_t p0 = 0; p0 < k; p0 += kBlockK) {
+      const std::size_t p_end = std::min(p0 + kBlockK, k);
+      for (std::size_t j0 = 0; j0 < n; j0 += kBlockN) {
+        const std::size_t j_end = std::min(j0 + kBlockN, n);
+        for (std::size_t i = i0; i < i_end; ++i) {
+          float* out_row = pc + i * n;
+          for (std::size_t p = p0; p < p_end; ++p) {
+            const float a_ip = pa[i * k + p];
+            const float* b_row = pb + p * n;
+            for (std::size_t j = j0; j < j_end; ++j) {
+              out_row[j] += a_ip * b_row[j];
+            }
+          }
+        }
       }
     }
   }
