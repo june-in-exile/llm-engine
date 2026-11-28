@@ -41,8 +41,11 @@ void BM_Matmul(benchmark::State& state, MatmulFn kernel) {
 // Every kernel in one run, so the numbers are directly comparable (docs/decisions/0003).
 BENCHMARK_CAPTURE(BM_Matmul, naive, &llm::kernels::matmul_naive)
     ->RangeMultiplier(2)->Range(64, 1024)->Unit(benchmark::kMillisecond);
-// ikj also runs n = 2048, where b alone (16 MB) fills the performance cluster's L2.
+// ikj also runs n = 2048, where b alone (16 MB) fills the performance cluster's L2. n = 1000 and
+// 2000 are not powers of two, so rows of b do not map to the same L1 cache sets.
 BENCHMARK_CAPTURE(BM_Matmul, ikj, &llm::kernels::matmul_ikj)
-    ->RangeMultiplier(2)->Range(64, 2048)->Unit(benchmark::kMillisecond);
+    ->RangeMultiplier(2)->Range(64, 2048)->Arg(1000)->Arg(2000)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Matmul, blocked, &llm::kernels::matmul_blocked)
+    ->RangeMultiplier(2)->Range(64, 2048)->Arg(1000)->Arg(2000)->Unit(benchmark::kMillisecond);
 
 }  // namespace

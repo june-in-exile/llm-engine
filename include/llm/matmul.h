@@ -21,6 +21,9 @@ void matmul_naive(const Tensor& a, const Tensor& b, Tensor& out);
 // i-k-j loop order: the inner loop walks rows of b and out with stride 1.
 void matmul_ikj(const Tensor& a, const Tensor& b, Tensor& out);
 
+// i-k-j loop order, tiled so a block of b stays in L1 while a block of rows reuses it.
+void matmul_blocked(const Tensor& a, const Tensor& b, Tensor& out);
+
 }  // namespace kernels
 
 }  // namespace llm

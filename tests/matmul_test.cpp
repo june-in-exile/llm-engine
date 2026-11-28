@@ -79,6 +79,7 @@ class MatmulTest : public testing::TestWithParam<Kernel> {
 INSTANTIATE_TEST_SUITE_P(AllKernels, MatmulTest,
                          testing::Values(Kernel{"naive", &kernels::matmul_naive},
                                          Kernel{"ikj", &kernels::matmul_ikj},
+                                         Kernel{"blocked", &kernels::matmul_blocked},
                                          Kernel{"matmul", &matmul}),
                          [](const testing::TestParamInfo<Kernel>& info) {
                            return std::string(info.param.name);
@@ -126,8 +127,10 @@ TEST_P(MatmulTest, EmptyInnerDimensionGivesZeros) {
 
 TEST_P(MatmulTest, MatchesReferenceOnRandomInputs) {
   struct Dims { std::size_t m, k, n; };
-  // Odd sizes catch indexing that only works for square or power-of-two shapes.
-  const Dims cases[] = {{1, 1, 1}, {3, 5, 7}, {17, 33, 9}, {1, 128, 1}, {64, 64, 64}};
+  // Odd sizes catch indexing that only works for square or power-of-two shapes. The last case is
+  // larger than one block in every dimension and not a multiple of the block size, so blocked
+  // kernels run both full and partial blocks.
+  const Dims cases[] = {{1, 1, 1}, {3, 5, 7}, {17, 33, 9}, {1, 128, 1}, {64, 64, 64}, {100, 130, 300}};
   unsigned seed = 0;
   for (const Dims& d : cases) {
     SCOPED_TRACE(testing::Message() << d.m << "x" << d.k << " * " << d.k << "x" << d.n);
