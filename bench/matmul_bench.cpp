@@ -1,5 +1,6 @@
 #include "llm/matmul.h"
 #include "llm/tensor.h"
+#include "llm/thread_pool.h"
 
 #include <benchmark/benchmark.h>
 
@@ -47,5 +48,33 @@ BENCHMARK_CAPTURE(BM_Matmul, ikj, &llm::kernels::matmul_ikj)
     ->RangeMultiplier(2)->Range(64, 2048)->Arg(1000)->Arg(2000)->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_Matmul, blocked, &llm::kernels::matmul_blocked)
     ->RangeMultiplier(2)->Range(64, 2048)->Arg(1000)->Arg(2000)->Unit(benchmark::kMillisecond);
+
+// matmul_parallel at size range(0) on range(1) threads. The pool is created outside the timed
+// loop, as a caller would keep it.
+void BM_MatmulParallel(benchmark::State& state) {
+  const auto n = static_cast<std::size_t>(state.range(0));
+  llm::ThreadPool pool(static_cast<std::size_t>(state.range(1)));
+  const llm::Tensor a = random_tensor(n, n, 1);
+  const llm::Tensor b = random_tensor(n, n, 2);
+  llm::Tensor out({n, n});
+
+  for (auto _ : state) {
+    llm::kernels::matmul_parallel(a, b, out, pool);
+    benchmark::DoNotOptimize(out.data());
+    benchmark::ClobberMemory();
+  }
+
+  const double gflop = 2.0 * static_cast<double>(n) * static_cast<double>(n) *
+                       static_cast<double>(n) * 1e-9;
+  state.counters["GFLOPS"] = benchmark::Counter(gflop, benchmark::Counter::kIsIterationInvariantRate);
+}
+// Real time, not CPU time: the CPU time Google Benchmark measures is the calling thread's, which
+// only waits while the workers compute. 1 thread is the baseline; 10 uses every performance core,
+// 14 adds the 4 efficiency cores.
+BENCHMARK(BM_MatmulParallel)
+    ->ArgNames({"n", "threads"})
+    ->ArgsProduct({{1000, 2000}, {1, 2, 4, 8, 10, 14}})
+    ->UseRealTime()
+    ->Unit(benchmark::kMillisecond);
 
 }  // namespace

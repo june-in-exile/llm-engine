@@ -1,5 +1,7 @@
 #include "llm/matmul.h"
 
+#include "llm/thread_pool.h"
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -68,6 +70,13 @@ struct Kernel {
   MatmulFn fn;
 };
 
+// matmul_parallel on a fixed pool, so it fits MatmulFn. Three workers split most test shapes
+// unevenly, and the 1-row cases leave workers with no rows at all.
+void matmul_parallel_3(const Tensor& a, const Tensor& b, Tensor& out) {
+  static ThreadPool pool(3);
+  kernels::matmul_parallel(a, b, out, pool);
+}
+
 // Names the kernel in test output instead of dumping the struct's bytes.
 void PrintTo(const Kernel& kernel, std::ostream* os) { *os << kernel.name; }
 
@@ -80,6 +89,7 @@ INSTANTIATE_TEST_SUITE_P(AllKernels, MatmulTest,
                          testing::Values(Kernel{"naive", &kernels::matmul_naive},
                                          Kernel{"ikj", &kernels::matmul_ikj},
                                          Kernel{"blocked", &kernels::matmul_blocked},
+                                         Kernel{"parallel", &matmul_parallel_3},
                                          Kernel{"matmul", &matmul}),
                          [](const testing::TestParamInfo<Kernel>& info) {
                            return std::string(info.param.name);
