@@ -32,6 +32,12 @@ class ThreadPool {
   // Queues a task for the next idle worker. Safe to call from any thread, tasks included.
   void submit(std::function<void()> task);
 
+  // Splits [0, n) into at most size() contiguous, disjoint ranges, runs fn(begin, end) for each on
+  // the workers, and returns once every call has finished. fn must not throw. Throws
+  // std::logic_error if called from a task of the same pool: a worker waiting here could not run
+  // the tasks it waits for, and the pool could deadlock.
+  void parallel_for(std::size_t n, const std::function<void(std::size_t, std::size_t)>& fn);
+
  private:
   void worker_loop();
   void stop_and_join();
