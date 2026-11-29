@@ -25,6 +25,11 @@ Write a small `ThreadPool` on top of `std::thread`, `std::mutex` and `std::condi
   outlive its threads, and no thread is left running).
 - A `parallel_for` built on the pool hands out blocks of work and waits for all of them.
   `matmul_parallel` uses it to split the rows of `out`.
+- `matmul_parallel` takes the pool as a parameter instead of using a hidden global pool. The
+  dependency is visible in the signature, the caller decides how many threads to use and how long
+  they live, and a benchmark can sweep thread counts by passing different pools. PyTorch takes the
+  other route: a global pool resized with `torch.set_num_threads`, which keeps every kernel's
+  signature the same at the cost of global state shared by all callers.
 
 Every change that touches the pool is run under ThreadSanitizer (`scripts/check.sh tsan`).
 

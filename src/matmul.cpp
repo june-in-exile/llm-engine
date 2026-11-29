@@ -1,5 +1,7 @@
 #include "llm/matmul.h"
 
+#include "llm/thread_pool.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
@@ -37,6 +39,34 @@ MatmulDims check_matmul_args(const Tensor& a, const Tensor& b, const Tensor& out
 constexpr std::size_t kBlockM = 64;
 constexpr std::size_t kBlockK = 64;
 constexpr std::size_t kBlockN = 256;
+
+// Rows [i_begin, i_end) of out = a * b with the blocked i-k-j loops. Reads all of a's rows in the
+// range and all of b, and writes only those rows of out.
+void blocked_rows(const float* pa, const float* pb, float* pc, std::size_t k, std::size_t n,
+                  std::size_t i_begin, std::size_t i_end) {
+  // The same i-k-j inner loop, run one block at a time. For a fixed (p0, j0), the block of b is
+  // reused by every row in the i block while it is still in L1, instead of being read once per row.
+  std::fill(pc + i_begin * n, pc + i_end * n, 0.0f);
+  for (std::size_t i0 = i_begin; i0 < i_end; i0 += kBlockM) {
+    const std::size_t i_block_end = std::min(i0 + kBlockM, i_end);
+    for (std::size_t p0 = 0; p0 < k; p0 += kBlockK) {
+      const std::size_t p_end = std::min(p0 + kBlockK, k);
+      for (std::size_t j0 = 0; j0 < n; j0 += kBlockN) {
+        const std::size_t j_end = std::min(j0 + kBlockN, n);
+        for (std::size_t i = i0; i < i_block_end; ++i) {
+          float* out_row = pc + i * n;
+          for (std::size_t p = p0; p < p_end; ++p) {
+            const float a_ip = pa[i * k + p];
+            const float* b_row = pb + p * n;
+            for (std::size_t j = j0; j < j_end; ++j) {
+              out_row[j] += a_ip * b_row[j];
+            }
+          }
+        }
+      }
+    }
+  }
+}
 
 }  // namespace
 
@@ -87,29 +117,20 @@ void matmul_blocked(const Tensor& a, const Tensor& b, Tensor& out) {
   const float* pa = a.data();
   const float* pb = b.data();
   float* pc = out.data();
+  blocked_rows(pa, pb, pc, k, n, 0, m);
+}
 
-  // The same i-k-j inner loop, run one block at a time. For a fixed (p0, j0), the block of b is
-  // reused by every row in the i block while it is still in L1, instead of being read once per row.
-  std::fill(pc, pc + m * n, 0.0f);
-  for (std::size_t i0 = 0; i0 < m; i0 += kBlockM) {
-    const std::size_t i_end = std::min(i0 + kBlockM, m);
-    for (std::size_t p0 = 0; p0 < k; p0 += kBlockK) {
-      const std::size_t p_end = std::min(p0 + kBlockK, k);
-      for (std::size_t j0 = 0; j0 < n; j0 += kBlockN) {
-        const std::size_t j_end = std::min(j0 + kBlockN, n);
-        for (std::size_t i = i0; i < i_end; ++i) {
-          float* out_row = pc + i * n;
-          for (std::size_t p = p0; p < p_end; ++p) {
-            const float a_ip = pa[i * k + p];
-            const float* b_row = pb + p * n;
-            for (std::size_t j = j0; j < j_end; ++j) {
-              out_row[j] += a_ip * b_row[j];
-            }
-          }
-        }
-      }
-    }
-  }
+void matmul_parallel(const Tensor& a, const Tensor& b, Tensor& out, ThreadPool& pool) {
+  const auto [m, k, n] = check_matmul_args(a, b, out);
+  const float* pa = a.data();
+  const float* pb = b.data();
+  float* pc = out.data();
+
+  // Each range writes only its own rows of out, so no two workers write the same element. a and b
+  // are only read.
+  pool.parallel_for(m, [=](std::size_t i_begin, std::size_t i_end) {
+    blocked_rows(pa, pb, pc, k, n, i_begin, i_end);
+  });
 }
 
 }  // namespace kernels
