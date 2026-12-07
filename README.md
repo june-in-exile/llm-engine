@@ -19,6 +19,8 @@ Requirements: CMake 3.25+, Ninja, and a C++20 compiler.
 ```sh
 scripts/check.sh                 # ASan/UBSan build + tests, then Release build + tests + benchmarks
 scripts/check.sh debug           # configure, build and test a single preset
+scripts/bench_table.py build/release/bench/llm_bench --benchmark_filter=Matmul
+                                 # median and CV of each benchmark, 5 repetitions
 ```
 
 | Preset    | Purpose                                                  |
