@@ -28,8 +28,10 @@ it is performance the kernel leaves unused.
 ## Hypothesis
 
 An `n x n` matmul does `2n³` FLOPs and must at least read `a` and `b` and write `out`: `3n²` floats,
-or `12n²` bytes. Its intensity is therefore at least `n / 6` FLOP/byte, 333 at n = 2000, because
-every element of `a` and `b` is used `n` times.
+or `12n²` bytes. Its intensity is therefore at most `n / 6` FLOP/byte, 333 at n = 2000, because
+every element of `a` and `b` is used `n` times. A real kernel moves more than this minimum (`ikj`
+reads `b` once per row of `out`), so its intensity is lower; how much lower is not measured (see
+Limitations).
 
 A CPU's ridge point is typically a few FLOP/byte. Matmul should sit far to its right, so memory
 bandwidth should limit none of the kernels. Whatever keeps a kernel below the compute roof should be
@@ -85,7 +87,9 @@ Medians of 5 repetitions. The CV is at most 2.6% for the roofs and at most 3% fo
 | Memory roof (GB/s) | 85.2 | 220.2 | 216.5 |
 | Ridge point (FLOP/byte) | 1.5 | 5.4 | 4.9 |
 
-The repeated closing pass matched within 4%. Apple specifies 273 GB/s for the M4 Pro, which is the
+The repeated closing pass matched within 4%. A later session measured 138.5 / 1178.5 / 1070.5
+GFLOPS and 90.4 / 234.6 / 215.9 GB/s (ridge points 1.5 / 5.0 / 5.0), so the roofs move by up to
+about 9% between sessions. None of the conclusions below depend on that difference. Apple specifies 273 GB/s for the M4 Pro, which is the
 whole chip including the GPU; the CPU cores reach about 220 GB/s.
 
 From 1 to 10 threads the compute roof grows 9.3x and the memory roof only 2.6x, so the ridge point
@@ -144,8 +148,8 @@ measurable, so the remaining two thirds of the compute roof are lost inside the 
 **That ceiling is set by traffic between L1 and registers.** For every vector FMA, the loop
 `out[j] += a_ip * b_row[j]` loads `b`, loads `out` and stores `out` back. FMAs can only operate on
 registers, so each one waits for that traffic. Keeping `out` in registers removes a load and a
-store per FMA and doubles the speed to 84.9 GFLOPS. The rest of the gap to 127.5 is the load of `b`
-that every FMA still needs.
+store per FMA and doubles the speed to 84.9 GFLOPS. The rest of the gap to 127.5 is presumably the load of
+`b` that every FMA still needs; without hardware counters this is not measured.
 
 **`matmul_ikj` runs the same inner loop without reusing `b`.** Each row of `out` walks the whole of
 `b` (16 MB at n = 2000), which cannot stay in L1, so `b` keeps coming from L2 or memory. It
@@ -158,7 +162,10 @@ waiting for each value to arrive. The roofs describe how many bytes and FLOPs pe
 machine can sustain, not how long a single access takes. A kernel far below both roofs at high
 intensity is a sign of this kind of waiting.
 
-**`matmul_parallel` on 10 threads reaches 94% of its in-core ceiling.** The ceiling itself drops
+**`matmul_parallel` on 10 threads reaches its in-core ceiling.** In this session it ran at 330.0
+GFLOPS against a ceiling of 349.7 (94%); two later sessions measured 348 against 340 (102%) and 336
+against 327 (103%). The difference is within run-to-run noise, so splitting the rows across threads
+costs nothing measurable. The ceiling itself drops
 with all cores busy: 349.7 GFLOPS on 10 threads is 83% of ten times the single-thread 42.1, and the
 compute roof shows a similar 93%. The likely causes are a lower clock with every core busy and the
 L2 shared by each cluster (see Limitations). On 14 threads the even split leaves the performance
